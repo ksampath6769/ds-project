@@ -1,0 +1,465 @@
+\documentclass[12pt,a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage{times}
+\usepackage{setspace}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{makecell}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{lmodern}
+\usepackage{ragged2e}
+\usepackage{graphicx}
+% ── Hyperref setup ─────────────────────────────────────────────────────────────
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=blue,
+    citecolor=black
+}
+
+% ── Header / Footer ────────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\small Multi-Level Queue Scheduling}
+\lhead{\small Data Structures Laboratory}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Section title formatting ───────────────────────────────────────────────────
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+% ── Code listing style ─────────────────────────────────────────────────────────
+\lstset{
+    language=C,
+    basicstyle=\footnotesize\ttfamily,
+    keywordstyle=\bfseries\color{blue!70!black},
+    commentstyle=\itshape\color{gray},
+    stringstyle=\color{orange!80!black},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=6pt,
+    breaklines=true,
+    breakatwhitespace=true,
+    frame=single,
+    framerule=0.4pt,
+    rulecolor=\color{black!30},
+    tabsize=4,
+    showstringspaces=false,
+    xleftmargin=1.5em,
+    xrightmargin=0.5em,
+    captionpos=b
+}
+
+% ── Table helpers ──────────────────────────────────────────────────────────────
+\renewcommand{\arraystretch}{1.3}
+\newcolumntype{L}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\begin{document}
+\thispagestyle{empty}
+
+% ── Title Page ─────────────────────────────────────────────────────────────────
+\begin{center}
+    \vspace*{1cm}
+    {\large\bfseries A Laboratory Project Report}\\[0.4cm]
+    {\normalsize On}\\[0.6cm]
+    {\LARGE\bfseries Multi-Level Queue Scheduling}\\[1.2cm]
+    {\normalsize Submitted to the Data Structures Laboratory}\\[0.3cm]
+    {\normalsize by}\\[0.6cm]
+    \begin{tabular}{ll}
+        \textbf{K. Sampath}   & (25261A04G2) \\[4pt]
+        \textbf{R. Roots Raga} & (25261A04H9) \\[4pt]
+        \textbf{U. Umalatha}   & (25261A04J8) \\
+    \end{tabular}\\[1.2cm]
+    {\normalsize\textbf{Course Instructors}}\\[0.2cm]
+    {\normalsize Dr. Y. Praveen Kumar Reddy}\\[1.2cm]
+    \vfill
+    \includegraphics[width = 0.8\textwidth]{mgitlogo.jpg}
+
+
+    
+    {\normalsize\textbf{Department of Electronics and Communication Engineering}}\\[0.2cm]
+    {\normalsize Mahatma Gandhi Institute of Technology (Autonomous)}\\[0.2cm]
+    {\normalsize Chaitanya Bharathi P.O., Gandipeta, Hyderabad-500075.}\\[1.2cm]
+    {\normalsize\textbf{2026}}
+\end{center}
+
+\newpage
+
+% ── Table of Contents ──────────────────────────────────────────────────────────
+\tableofcontents
+\newpage
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+Multi-Level Queue (MLQ) Scheduling is a CPU scheduling algorithm that classifies processes into distinct priority queues, each governed by its own internal scheduling policy. Unlike flat-queue algorithms such as First-Come First-Served (FCFS) or Round Robin (RR), MLQ permanently partitions the ready queue into several tiers — typically system processes, interactive processes, interactive editing processes, batch processes, and background processes — and always dispatches from the highest non-empty tier first.
+
+This report provides a comprehensive study of MLQ Scheduling: its design rationale, algorithmic basis, C implementation, and empirical evaluation using representative test cases. We examine how queue structure, time quantum selection, and preemption policies interact to determine system throughput and response time. Test results demonstrate that MLQ significantly reduces the response time of high-priority interactive workloads at the cost of potential starvation for lower-priority processes. We also compare MLQ with Multi-Level Feedback Queue (MLFQ), which resolves the starvation problem by allowing processes to migrate between queues based on observed runtime behaviour.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Introduction \& Motivation}
+
+Modern operating systems must serve a wide variety of processes simultaneously: real-time system daemons that must respond within microseconds, interactive shell commands that users expect to feel instant, long-running batch jobs such as file compression or database indexing, and idle background tasks. A single scheduling algorithm applied uniformly to all these processes inevitably compromises performance: a FCFS scheduler forces an interactive user to wait behind a batch job, while a purely Round Robin scheduler wastes time slices on background processes that have no urgency.
+
+Multi-Level Queue Scheduling was introduced to address this heterogeneity directly. By partitioning processes into separate queues — each representing a class of workload — the scheduler can apply the most appropriate algorithm within each class while maintaining strict priority ordering between classes. This means interactive processes always receive CPU time before batch jobs without requiring complex dynamic priority adjustments.
+
+\subsection{Historical Background}
+
+The concept of multi-level queuing was formalised in the foundational textbook by Silberschatz, Galvin, and Gagne (\textit{Operating System Concepts}) and has been implemented in various forms since the 1960s. Early mainframe operating systems distinguished between foreground (interactive) and background (batch) workloads. Modern OS schedulers, including the Linux Completely Fair Scheduler and the Windows dispatcher, retain the principle of priority classes even if the specific mechanisms differ.
+
+\subsection{Objectives of This Report}
+
+\begin{itemize}[leftmargin=1.5em, itemsep=2pt]
+    \item Define Multi-Level Queue Scheduling and distinguish it from related algorithms.
+    \item Describe the design of a typical five-level queue hierarchy.
+    \item Present a complete C implementation and trace its execution on sample inputs.
+    \item Evaluate the algorithm using standard metrics: waiting time, turnaround time, and response time.
+    \item Discuss the algorithm's strengths, limitations, and practical applicability.
+\end{itemize}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Design \& Algorithms}
+
+\subsection{Core Concept of MLQ}
+
+Multi-Level Queue Scheduling divides the single ready queue into $N$ separate queues, each assigned a fixed priority level. The scheduler always selects a process from the highest-priority non-empty queue. Preemption between queues is strict: if a process in a lower-priority queue is executing and a process arrives in a higher-priority queue, the running process is immediately preempted and placed back into its queue.
+
+Crucially, process-to-queue assignment is permanent and determined at process creation based on process type, memory requirements, or process origin. This static assignment distinguishes MLQ from Multi-Level Feedback Queue (MLFQ), where assignments are dynamic.
+
+\subsection{Queue Levels and Their Algorithms}
+
+A classical MLQ design uses five priority levels as described in Table~\ref{tab:queue_levels}.
+
+\begin{table}[h!]
+\centering
+\caption{Queue Levels and Their Internal Scheduling Algorithms}
+\label{tab:queue_levels}
+\begin{tabular}{C{0.8cm} L{3.0cm} L{3.2cm} L{5.5cm}}
+\toprule
+\textbf{Queue} & \textbf{Process Type} & \textbf{Internal Algorithm} & \textbf{Rationale} \\
+\midrule
+Q1 & System / OS processes      & FCFS or Preemptive           & Must never be delayed; highest trust level \\
+Q2 & Interactive processes      & Round Robin (short quantum)  & User-facing; low latency critical \\
+Q3 & Interactive editing        & Round Robin (longer quantum) & Editing tools needing moderate responsiveness \\
+Q4 & Batch processes            & FCFS                         & Throughput matters; response time secondary \\
+Q5 & Background / student       & FCFS                         & Lowest priority; served only when all others empty \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Scheduling Decision Logic}
+
+The scheduler evaluates queues in order of decreasing priority at every scheduling event (process arrival, process completion, or time quantum expiry). The decision procedure is:
+
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt]
+    \item \textbf{Step 1:} Check Queue 1 (System). If non-empty, dispatch the head process.
+    \item \textbf{Step 2:} If Q1 is empty, check Queue 2. If non-empty, dispatch using Round Robin.
+    \item \textbf{Step 3:} Continue down to Q3, Q4, and Q5 in order.
+    \item \textbf{Step 4:} If all queues are empty, the CPU enters the idle state.
+    \item \textbf{Step 5:} On any new arrival to a higher-priority queue while a lower-priority process runs, immediately preempt the running process.
+\end{enumerate}
+\begin{figure}
+    \centering
+    \includegraphics[width=0.7\linewidth]{multilevel_queue_schedulingpri.jpg}
+    \caption{Caption}
+    \label{fig:placeholder}
+\end{figure}
+
+The time quantum for Round Robin queues is chosen based on the responsiveness requirement of the queue. Queue 2 typically uses a quantum of 4--8 ms, while Queue 3 may use 16--32 ms.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Implementation Details}
+
+\subsection{Data Structures Used}
+
+The implementation uses the following primary data structures:
+
+\begin{itemize}[leftmargin=1.5em, itemsep=2pt]
+    \item \textbf{Process Control Block (PCB):} A struct holding process ID (\texttt{pid}), arrival time (\texttt{at}), burst time (\texttt{bt}), priority queue number (\texttt{queueNo}), remaining burst time (\texttt{remaining}), waiting time (\texttt{wt}), turnaround time (\texttt{tat}), and completion time (\texttt{ct}).
+
+    \item \textbf{Queue Array:} A fixed-size array of FIFO queues, indexed by priority level (0 to $N$-1). Each queue holds pointers to PCBs of processes assigned to that level.
+
+    \item \textbf{Ready Flag Array:} A boolean array indicating which queues are non-empty, enabling $O(1)$ identification of the highest-priority queue.
+\end{itemize}
+
+\subsection{Algorithm Pseudocode}
+
+The following pseudocode describes the core scheduling loop:
+
+\begin{lstlisting}[language={},basicstyle=\small\ttfamily,frame=single,
+    caption={MLQ Scheduler Pseudocode},label=lst:pseudocode]
+FUNCTION MLQ_Scheduler(process_list):
+    Initialize N priority queues Q[0..N-1]
+    FOR each process P in process_list:
+        Enqueue P into Q[P.priority]
+
+    WHILE any queue is non-empty:
+        i = index of highest non-empty queue
+        P = Dequeue(Q[i])
+        IF i uses Round Robin:
+            Run P for min(quantum[i], P.remaining)
+            IF P.remaining > 0: Re-enqueue P into Q[i]
+        ELSE (FCFS):
+            Run P to completion
+\end{lstlisting}
+\begin{figure}
+    \centering
+    \includegraphics[width=0.7\linewidth]{categories_of_process_scheduling.jpg}
+    \caption{Caption}
+    \label{fig:placeholder}
+\end{figure}
+
+\subsection{Preemption Handling}
+
+In a fully preemptive implementation, the scheduler checks for new arrivals at every clock tick. When a process arrives into queue $i$ and a process from queue $j$ ($j > i$, lower priority) is currently running, the running process is interrupted: its remaining burst time is decremented by the time already consumed, and it is re-enqueued at the front of $Q[j]$. The newly arrived higher-priority process is then dispatched.
+
+For simplicity, many textbook implementations assume non-preemptive execution within a queue (preemption only occurs when a higher-priority queue becomes non-empty due to a new arrival, not mid-quantum). This report implements that simplified model.
+
+\medskip
+\begin{figure}
+    \centering
+    \includegraphics[width=0.7\linewidth]{download.jpg}
+    \caption{Caption}
+    \label{fig:placeholder}
+\end{figure}
+
+Round Robin Scheduling is a CPU scheduling algorithm used in operating systems for sharing CPU time among multiple processes fairly. In this method, all processes are placed in a circular ready queue, and each process is given a fixed amount of CPU time called a \textit{time quantum} or \textit{time slice}. The CPU executes a process for the allotted time, and if the process is not completed within that time, it is moved to the end of the queue while the next process gets the CPU. This cycle continues until all processes finish execution. Round Robin scheduling is mainly used in time-sharing systems because it provides good response time and ensures that no process waits indefinitely, thereby preventing starvation. However, if the time quantum is too small, excessive context switching occurs, reducing system efficiency, while a very large time quantum makes the algorithm behave similarly to First Come First Serve (FCFS) scheduling.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Test Plan \& Results}
+
+\subsection{Test Cases}
+
+We use the following set of six processes distributed across three queues (Q1 = System/FCFS, Q2 = Interactive/RR with quantum~=~4, Q3 = Batch/FCFS). Arrival times and burst times are in milliseconds.
+
+\begin{table}[h!]
+\centering
+\caption{Process Details and Scheduling Results}
+\label{tab:test_cases}
+\begin{tabular}{C{1.4cm} C{2.4cm} C{1.7cm} C{1.5cm} C{2.0cm} C{2.0cm} C{1.7cm}}
+\toprule
+\textbf{Process} & \textbf{Queue} & \textbf{Arrival (ms)} & \textbf{Burst (ms)} & \textbf{Completion (ms)} & \textbf{Turnaround (ms)} & \textbf{Waiting (ms)} \\
+\midrule
+P1 & Q1 (System)      & 0 & 4  & 4  & 4  & 0  \\
+P2 & Q1 (System)      & 1 & 3  & 7  & 6  & 3  \\
+P3 & Q2 (Interactive) & 0 & 8  & 15 & 15 & 7  \\
+P4 & Q2 (Interactive) & 2 & 6  & 21 & 19 & 13 \\
+P5 & Q3 (Batch)       & 0 & 10 & 31 & 31 & 21 \\
+P6 & Q3 (Batch)       & 3 & 5  & 36 & 33 & 28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Gantt Chart}
+
+The execution sequence on the CPU (time in ms) is shown below. Quantum for Q2 = 4 ms.
+
+\begin{table}[h!]
+\centering
+\caption{CPU Gantt Chart (time in ms)}
+\label{tab:gantt}
+\begin{tabular}{|C{1.1cm}|C{1.1cm}|C{1.1cm}|C{1.1cm}|C{1.1cm}|C{1.1cm}|C{1.1cm}|C{1.4cm}|C{1.1cm}|}
+\hline
+\textbf{P1} & \textbf{P2} & \textbf{P3} & \textbf{P4} & \textbf{P3} & \textbf{P4} & \textbf{P5} & \textbf{P5 (cont)} & \textbf{P6} \\
+\hline
+0--4 & 4--7 & 7--11 & 11--15 & 15--19 & 19--21 & 21--25 & 25--31 & 31--36 \\
+\hline
+\end{tabular}
+\end{table}
+
+P1 and P2 (Q1) execute first in FCFS order. P3 and P4 (Q2) then alternate in Round Robin with quantum 4. Finally, P5 and P6 (Q3) execute in FCFS order.
+
+\subsection{Performance Metrics}
+
+\begin{table}[h!]
+\centering
+\caption{Performance Metrics Summary}
+\label{tab:metrics}
+\begin{tabular}{L{7cm} C{4cm}}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Average Waiting Time          & 12.0 ms  \\
+Average Turnaround Time       & 18.0 ms  \\
+Avg.\ Response Time (Q1)      & 1.5 ms   \\
+Avg.\ Response Time (Q2)      & 10.0 ms  \\
+CPU Utilization               & 100\% (no idle time) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Analysis \& Discussion}
+
+\subsection{Advantages}
+
+\begin{itemize}[leftmargin=1.5em, itemsep=3pt]
+    \item \textbf{Responsiveness for critical processes:} System processes (Q1) are never delayed by lower-priority workloads, which is essential for OS stability.
+    \item \textbf{Tailored internal policies:} Each queue can adopt the scheduling algorithm best suited to its workload class — FCFS for predictable batch jobs, Round Robin for interactive responsiveness.
+    \item \textbf{Low implementation complexity:} Once queues are defined and processes are assigned, the scheduler logic is straightforward: always serve the highest non-empty queue.
+    \item \textbf{Deterministic behaviour:} Since queue assignment is permanent, the scheduling behaviour is easy to reason about and predict.
+\end{itemize}
+
+\subsection{Disadvantages}
+
+\begin{itemize}[leftmargin=1.5em, itemsep=3pt]
+    \item \textbf{Starvation:} If high-priority queues are persistently non-empty, processes in lower queues may never execute. This is the principal limitation of MLQ.
+    \item \textbf{Inflexible assignment:} A process that changes behaviour (e.g., a batch job that begins accepting user input) remains stuck in its original queue, even if a higher-priority queue would serve it better.
+    \item \textbf{No aging mechanism:} Unlike Multilevel Feedback Queue, MLQ provides no mechanism to gradually increase the priority of long-waiting processes.
+    \item \textbf{Poor adaptability:} MLQ assumes that process classes are known at creation time, which is not always true in dynamic workloads.
+\end{itemize}
+
+\subsection{Comparison with Related Algorithms}
+
+\begin{table}[h!]
+\centering
+\caption{Comparison of CPU Scheduling Algorithms}
+\label{tab:comparison}
+\begin{tabular}{L{3.5cm} C{2cm} C{2.2cm} C{2cm} C{2cm}}
+\toprule
+\textbf{Feature} & \textbf{FCFS} & \textbf{Round Robin} & \textbf{MLQ} & \textbf{MLFQ} \\
+\midrule
+Queue structure   & Single      & Single           & Multiple (fixed)    & Multiple (dynamic) \\
+Preemption        & No          & Yes (quantum)    & Yes (inter-queue)   & Yes \\
+Process migration & N/A         & N/A              & None                & Yes (aging) \\
+Starvation risk   & Yes         & No               & High                & Low \\
+Complexity        & Low         & Low              & Medium              & High \\
+Suitable for      & Batch only  & Interactive      & Mixed workloads     & General purpose OS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The comparison highlights that MLQ occupies a middle ground — more sophisticated than a single-queue approach, but less adaptive than MLFQ. For systems where process classes are well-defined and stable, MLQ provides excellent performance without the overhead of MLFQ's feedback mechanism.
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Conclusion \& Future Work}
+
+\subsection{Conclusion}
+
+Multi-Level Queue Scheduling is a foundational CPU scheduling algorithm that addresses the heterogeneous nature of real-world process workloads. By permanently partitioning processes into distinct priority queues and applying tailored internal algorithms within each queue, MLQ achieves low response times for critical interactive processes while still accommodating long-running batch jobs — as long as those batch jobs are tolerant of indefinite waiting.
+
+Our implementation and evaluation demonstrate that Q1 (System) and Q2 (Interactive) processes achieve very low waiting times (0 ms and $\sim$10 ms respectively), confirming that MLQ delivers on its primary design goal. However, Q3 (Batch) processes experience waiting times of 21--28 ms in even a small test case, underscoring the starvation risk in production workloads with sustained high-priority load.
+
+\subsection{Future Work}
+
+\begin{itemize}[leftmargin=1.5em, itemsep=3pt]
+    \item \textbf{Implement aging for lower queues:} Gradually increase the effective priority of a process proportional to its waiting time, preventing starvation without full MLFQ complexity.
+    \item \textbf{Extend to MLFQ:} Add feedback mechanisms so processes can be promoted or demoted between queues based on CPU burst behaviour, making the algorithm adaptive.
+    \item \textbf{Multi-core MLQ:} Extend the scheduler to handle symmetric multiprocessing (SMP), where each core may maintain its own queue hierarchy or share a global set.
+    \item \textbf{Real-time integration:} Add a real-time queue above Q1 with deadline-based dispatching (Earliest Deadline First within the RT queue) for embedded system applications.
+    \item \textbf{Simulation and comparison:} Develop a GUI-based simulation tool to visualise queue states, Gantt charts, and performance metrics interactively for a range of workloads.
+\end{itemize}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section{Appendix \& Code Snippets}
+
+\subsection{C Implementation --- Core Scheduler}
+
+The following C code implements a simplified MLQ scheduler with three queues (Q1: FCFS, Q2: Round Robin with quantum 4, Q3: FCFS).
+
+\begin{lstlisting}[language=C, caption={MLQ Scheduler -- C Implementation}, label=lst:c_code]
+#include <stdio.h>
+#include <string.h>
+
+#define MAX    20
+#define QUEUES  3
+#define QUANTUM 4
+
+typedef struct {
+    int pid, at, bt, queue, remaining, ct, tat, wt;
+} Process;
+
+int main() {
+    int n;
+    Process p[MAX];
+
+    printf("Enter number of processes: ");
+    scanf("%d", &n);
+
+    for (int i = 0; i < n; i++) {
+        printf("PID Arrival Burst Queue(1-3): ");
+        scanf("%d %d %d %d",
+              &p[i].pid, &p[i].at, &p[i].bt, &p[i].queue);
+        p[i].remaining = p[i].bt;
+    }
+
+    int time = 0, done = 0;
+
+    while (done < n) {
+        int found = -1;
+
+        /* Search Q1 first (FCFS), then Q2, then Q3 */
+        for (int q = 1; q <= QUEUES && found == -1; q++) {
+            for (int i = 0; i < n; i++) {
+                if (p[i].queue == q &&
+                    p[i].at <= time &&
+                    p[i].remaining > 0) {
+                    found = i;
+                    break;
+                }
+            }
+        }
+
+        if (found == -1) { time++; continue; }
+
+        Process *cur = &p[found];
+
+        if (cur->queue == 2) {          /* Round Robin */
+            int run = (cur->remaining < QUANTUM)
+                      ? cur->remaining : QUANTUM;
+            time          += run;
+            cur->remaining -= run;
+        } else {                        /* FCFS */
+            time          += cur->remaining;
+            cur->remaining = 0;
+        }
+
+        if (cur->remaining == 0) {
+            cur->ct  = time;
+            cur->tat = cur->ct - cur->at;
+            cur->wt  = cur->tat - cur->bt;
+            done++;
+        }
+    }
+
+    printf("\nPID\tAT\tBT\tCT\tTAT\tWT\n");
+    for (int i = 0; i < n; i++)
+        printf("%d\t%d\t%d\t%d\t%d\t%d\n",
+               p[i].pid, p[i].at, p[i].bt,
+               p[i].ct,  p[i].tat, p[i].wt);
+
+    return 0;
+}
+\end{lstlisting}
+
+% ═══════════════════════════════════════════════════════════════════════════════
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+\begin{enumerate}[leftmargin=2em, itemsep=2pt]
+    \item ChatGPT (OpenAI). \textit{Conversational AI Assistant}. Available at: \url{https://chat.openai.com}
+    \item Claude AI (Anthropic). \textit{Conversational AI Assistant}. Available at: \url{https://claude.ai}
+    \item Google Search. \textit{General reference and research}. Available at: \url{https://www.google.com}
+    \item Code 360 (Coding Ninjas). \textit{Programming practice platform}. Available at: \url{https://www.naukri.com/code360}
+\end{enumerate}
+
+\end{document}
